@@ -198,6 +198,10 @@ Set `COUPE_MEMORY=256` to boot the base machine. The host defaults to
   unimplemented. Game and demo compatibility, keyboard input and speaker
   output still need testing on hardware.
 
+## Roadmap
+
+See [TODO.md](TODO.md) for proposed work and how to verify it.
+
 ## References
 
 - [MGT SAM Coupé Technical Manual](https://github.com/stefandrissen/sam-coupe-technical-manual/blob/main/techmanual.md)
