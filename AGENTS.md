@@ -8,7 +8,10 @@ and its default branch is `main`.
 
 - Keep the machine core in `components/coupe/` portable. It uses the Z80 from
   the sibling `../esp32emu` checkout. `main/main.c` connects it to ESP-IDF and
-  the shared `emu_machine_t` runtime. The host harness links the same core.
+  the shared `emu_machine_t` runtime. The host harness links the same core,
+  and so does the SDL desktop sibling (`../sdlcoupe`, on `../sdlemu`):
+  build it there too after a core change (the Pi's GCC 15 warns where the
+  boards' 14 doesn't).
 - The core models a roughly 6 MHz Z80B, 16 KiB paging, all four video modes,
   the 128-colour palette, the keyboard matrix, and a stereo SAA1099
   tone/noise mixer with the ASIC beeper. Video samples palette, border, and
