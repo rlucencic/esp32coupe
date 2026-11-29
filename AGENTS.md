@@ -58,7 +58,14 @@ and its default branch is `main`.
   B:NEW.COM` listed) and on the Modula-2 EDSK in place (empty, 706 K free,
   same file size). Read Track: no software here uses it. The SAD, SDF and
   TD0 containers remain open. The console's `k <hex>` taps a
-  key by its HID usage (`k 42`: F9, boot), `K <hex> 0|1` holds one.
+  key by its HID usage (`k 42`: F9, boot), `K <hex> 0|1` holds one,
+  `T <text>` types (`\n` RETURN, after what's still being typed).
+- **Typing** (`coupe_type()`, 2026-11-29): the ROM's characters by matrix
+  key, from the ROM's own tables (`roms/coupe.rom`'s $7C68-$7D3B, a row's
+  keys 9 bytes apart: plain, SHIFT, SYMBOL), a key 3 frames down and 3 up.
+  The ROM's start-up screen takes the first key to leave it (one sent a
+  second ahead of the rest too): type a space first. Lines, LIST and RUN
+  sent back to back went in whole.
 - **Floppy restart regression.** The old drive config omitted `.path`.
   Opening Floppy calls the shared `disks_name()`, which invokes that callback
   while refreshing each drive, including empty ones. Keep
@@ -121,7 +128,8 @@ COUPE_MEMORY=256 COUPE_KEYS='\nPRINT 6+7\n' \
 ```
 
 - The host defaults to 512 KiB. `COUPE_KEYS` takes `\n` for Enter, `\b` for
-  F9, and `\w` for a five-second wait. Pass a writable copy of a disk image
+  F9, and `\w` for a five-second wait. `COUPE_TYPE=<frame>:<text>|...` has
+  the core type (`coupe_type()`; the run goes on till it's typed). Pass a writable copy of a disk image
   as the optional final argument to mount it in Drive 1. The original SAMDOS
   2.0 disk runs its `AUTO` demo, so use a scratch copy with that entry
   disabled when scripting BASIC commands after DOS boots.

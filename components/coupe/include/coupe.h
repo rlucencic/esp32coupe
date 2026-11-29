@@ -56,6 +56,13 @@ uint32_t coupe_screen_signature(void);
 void coupe_get_status(coupe_status_t *status);
 int coupe_audio_render(int16_t *out, int max_frames);
 void coupe_hid_key(uint8_t usage, bool pressed);
+/* Type text a key every few frames, after what's still being typed (1024
+ * characters waiting at most: the rest left out): the ROM's characters
+ * plain, with SHIFT or with SYMBOL; '\n' RETURN, '\b' DELETE
+ */
+void coupe_type(const char *text);
+/* Whether a key of typed text is still to come or still down */
+bool coupe_typing(void);
 
 bool coupe_disk_insert(int drive, const char *path);
 void coupe_disk_eject(int drive);

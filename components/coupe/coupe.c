@@ -29,6 +29,8 @@ static uint16_t colours[16], palette[128];
 static uint8_t clut[16];                /* (the web page's) */
 static const uint8_t open_bus[PAGE] = {[0 ... PAGE - 1] = 0xff};
 static _Atomic uint8_t keys[9];
+static void type_frame(void);
+static void type_drop(void);
 static _Atomic uint32_t frames, signature, cpu_status;
 static coupe_lock_t picture_lock = COUPE_LOCK_INIT;
 static int front;
@@ -257,6 +259,7 @@ void coupe_reset(void)
     for (unsigned i = 0; i < 9; i++) {
         atomic_store_explicit(&keys[i], 0xff, memory_order_relaxed);
     }
+    type_drop();
     z80_reset();
     z80.t = 0;
     map_memory();
@@ -270,6 +273,7 @@ void coupe_run_frame(void)
 {
     uint32_t frame = atomic_load_explicit(&frames, memory_order_relaxed);
     uint16_t *back = cfg.pictures + (1 - front) * COUPE_FRAME_PIXELS;
+    type_frame();
     for (int line = 0; line < 312; line++) {
         int until = (line + 1) * LINE_CYCLES;
         while (z80.t < until) {
@@ -355,5 +359,117 @@ void coupe_hid_key(uint8_t usage, bool pressed)
                 return;
             }
         }
+    }
+}
+
+/* ---- Typing ----
+ *
+ * Characters by matrix key (row * 8 + bit), as the ROM's key tables give
+ * them: plain, with SHIFT (row 0 bit 0), with SYMBOL (row 7 bit 1). '\n' is
+ * RETURN, '\b' DELETE. coupe_type() adds at type_in, the emulation types
+ * from type_out (counts that run on): a key down for HOLD_FRAMES, then up
+ * for GAP_FRAMES.
+ */
+enum { TYPE_MAX = 1024, HOLD_FRAMES = 3, GAP_FRAMES = 3, KEY_SHIFT = 0, KEY_SYMBOL = 7 * 8 + 1 };
+
+static const char plain_chars[72] = {
+    0, 'z', 'x', 'c', 'v', 0, 0, 0,         'a', 's', 'd', 'f', 'g', 0, 0, 0,
+    'q', 'w', 'e', 'r', 't', 0, 0, 0,       '1', '2', '3', '4', '5', 0, 0, 0,
+    '0', '9', '8', '7', '6', '-', '+', '\b', 'p', 'o', 'i', 'u', 'y', '=', '"', 0,
+    '\n', 'l', 'k', 'j', 'h', ';', ':', 0,  ' ', 0, 'm', 'n', 'b', ',', '.', 0,
+};
+static const char shifted_chars[72] = {
+    0, 'Z', 'X', 'C', 'V', 0, 0, 0,         'A', 'S', 'D', 'F', 'G', 0, 0, 0,
+    'Q', 'W', 'E', 'R', 'T', 0, 0, 0,       '!', '@', '#', '$', '%', 0, 0, 0,
+    '~', ')', '(', '\'', '&', '/', '*', 0,  'P', 'O', 'I', 'U', 'Y', '_', 0, 0,
+    0, 'L', 'K', 'J', 'H', 0, 0, 0,         0, 0, 'M', 'N', 'B', 0, 0, '\\',
+};
+static const char symbol_chars[72] = {
+    0, 0, '?', 0, 0, 0, 0, 0,               0, 0, 0, '{', '}', 0, 0, 0,
+    '<', '>', 0, '[', ']', 0, 0, 0,         0, 0, 0, 0, 0, 0, 0, 0,
+    0, '|', 0, 0, 0, 0, 0, 0,               0, 0, 0, 0, 0, 0, 0, 0,
+    0, '`', 0, 0, '^', 0, 0, 0,             0, 0, 0, 0, 0, 0, 0, 0,
+};
+
+static char type_text[TYPE_MAX];
+static _Atomic uint32_t type_in, type_out;
+static int type_phase, type_key = -1, type_modifier = -1;
+
+static void key_set(int key, bool down)
+{
+    uint8_t bit = (uint8_t)(1u << (key & 7));
+    if (down) {
+        atomic_fetch_and_explicit(&keys[key >> 3], (uint8_t)~bit, memory_order_relaxed);
+    } else {
+        atomic_fetch_or_explicit(&keys[key >> 3], bit, memory_order_relaxed);
+    }
+}
+
+static bool char_key(char c, int *key, int *modifier)
+{
+    const char *tables[3] = { plain_chars, shifted_chars, symbol_chars };
+    const int modifiers[3] = { -1, KEY_SHIFT, KEY_SYMBOL };
+    for (int t = 0; t < 3; t++) {
+        for (int k = 0; k < 64; k++) {
+            if (tables[t][k] == c) {
+                *key = k;
+                *modifier = modifiers[t];
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void coupe_type(const char *text)
+{
+    uint32_t in = atomic_load_explicit(&type_in, memory_order_relaxed);
+    for (; *text && in - atomic_load_explicit(&type_out, memory_order_acquire) < TYPE_MAX; text++) {
+        type_text[in++ % TYPE_MAX] = *text;
+    }
+    atomic_store_explicit(&type_in, in, memory_order_release);
+}
+
+bool coupe_typing(void)
+{
+    return atomic_load_explicit(&type_in, memory_order_acquire) != atomic_load_explicit(&type_out, memory_order_acquire);
+}
+
+/* At reset: what's still to type left out, its key let go */
+static void type_drop(void)
+{
+    atomic_store_explicit(&type_out, atomic_load_explicit(&type_in, memory_order_acquire), memory_order_release);
+    type_phase = 0;
+    type_key = type_modifier = -1;
+}
+
+/* Once a frame, at its start (the ROM scans the keyboard at the frame
+ * interrupt, near its end: no scan sees a key without its modifier)
+ */
+static void type_frame(void)
+{
+    uint32_t out = atomic_load_explicit(&type_out, memory_order_relaxed);
+    if (out == atomic_load_explicit(&type_in, memory_order_acquire)) {
+        return;
+    }
+    if (type_phase == 0) {
+        if (!char_key(type_text[out % TYPE_MAX], &type_key, &type_modifier)) {
+            atomic_store_explicit(&type_out, out + 1, memory_order_release);    /* no key types it */
+            return;
+        }
+        if (type_modifier >= 0) {
+            key_set(type_modifier, true);
+        }
+        key_set(type_key, true);
+    } else if (type_phase == HOLD_FRAMES) {
+        key_set(type_key, false);
+        if (type_modifier >= 0) {
+            key_set(type_modifier, false);
+        }
+    }
+    if (++type_phase >= HOLD_FRAMES + GAP_FRAMES) {
+        type_phase = 0;
+        type_key = type_modifier = -1;
+        atomic_store_explicit(&type_out, out + 1, memory_order_release);
     }
 }

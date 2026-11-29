@@ -2,6 +2,8 @@
  *
  * COUPE_KEYS types (\n Enter, \b F9, \w five seconds, \d drive 1 changed
  * to the image in COUPE_SWAP); COUPE_DISK2 mounts an image in drive 2.
+ * COUPE_TYPE=<frame>:<text>[|...] has the core type text from that frame
+ * (coupe_type(): \n RETURN), and the run goes on till it's all typed.
  */
 #include "coupe.h"
 
@@ -148,7 +150,30 @@ int main(int argc, char **argv)
         fprintf(stderr, "cannot mount %s\n", second);
         return 1;
     }
-    run_frames(count);
+    const char *typing = getenv("COUPE_TYPE");
+    for (long frame = 0; frame < count || (typing && coupe_typing()); frame++) {
+        for (const char *t = typing; t && *t;) {
+            char *colon;
+            long at = strtol(t, &colon, 10);
+            const char *end = strchr(t, '|');
+            if (*colon == ':' && at == frame) {
+                char text[256];
+                size_t n = 0;
+                for (const char *c = colon + 1; *c && c != end && n < sizeof(text) - 1; c++) {
+                    if (c[0] == '\\' && c[1] == 'n') {
+                        text[n++] = '\n';
+                        c++;
+                    } else {
+                        text[n++] = *c;
+                    }
+                }
+                text[n] = 0;
+                coupe_type(text);
+            }
+            t = end ? end + 1 : NULL;
+        }
+        coupe_run_frame();
+    }
     const char *keys = getenv("COUPE_KEYS");
     if (!type_text(keys)) {
         fprintf(stderr, "unsupported character in COUPE_KEYS\n");

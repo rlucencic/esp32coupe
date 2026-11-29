@@ -268,10 +268,30 @@ static void console_info(char *text, size_t size)
 
 /*   k <hex>            tap a key by its HID usage (0x42 F9: boot the disk)
  *   K <hex> <0|1>      a key down or up
+ *   T <text>           type it (\n RETURN), after what's still being typed
  */
 static bool console_command(const char *line)
 {
     unsigned usage = 0, down = 0;
+    if (line[0] == 'T') {
+        char text[256];
+        const char *s = line + 1;
+        while (*s == ' ') {
+            s++;
+        }
+        size_t n = 0;
+        for (; *s && n < sizeof(text) - 1; s++) {
+            if (s[0] == '\\' && s[1] == 'n') {
+                text[n++] = '\n';
+                s++;
+            } else {
+                text[n++] = *s;
+            }
+        }
+        text[n] = 0;
+        coupe_type(text);
+        return true;
+    }
     if (line[0] == 'k' && sscanf(line + 1, "%x", &usage) == 1) {
         coupe_hid_key(usage, true);
         vTaskDelay(pdMS_TO_TICKS(120));
