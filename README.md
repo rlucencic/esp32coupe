@@ -30,7 +30,8 @@ esp32coupe uses the shared [esp32emu](https://github.com/rlucencic/esp32emu)
 runtime for the touchscreen, SD card, keyboards, sound output, web page and
 serial console. It uses the same Z80 core as
 [esp32zx](https://github.com/rlucencic/esp32zx) (ZX Spectrum),
-[esp32cpc](https://github.com/rlucencic/esp32cpc) (Amstrad CPC) and
+[esp32cpc](https://github.com/rlucencic/esp32cpc) (Amstrad CPC),
+[esp32pcw](https://github.com/rlucencic/esp32pcw) (Amstrad PCW) and
 [esp32msx](https://github.com/rlucencic/esp32msx) (MSX).
 
 [esp32oric](https://github.com/rlucencic/esp32oric) (Oric Atmos and Oric-1) uses the same board runtime.
