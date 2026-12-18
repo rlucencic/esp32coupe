@@ -27,7 +27,19 @@ static coupe_config_t cfg;
 static uint8_t lmpr, hmpr, vmpr, border, irq_line, display_bus;
 static uint16_t colours[16], palette[128];
 static uint8_t clut[16];                /* (the web page's) */
-static const uint8_t open_bus[PAGE] = {[0 ... PAGE - 1] = 0xff};
+/* (the 0xff bytes spelled out: [0 ... PAGE - 1] is GNU C, which MSVC's
+ * compiler hasn't got; const, so in flash on the boards)
+ */
+#define FF4     0xff, 0xff, 0xff, 0xff
+#define FF64    FF4, FF4, FF4, FF4, FF4, FF4, FF4, FF4, FF4, FF4, FF4, FF4, FF4, FF4, FF4, FF4
+#define FF1K    FF64, FF64, FF64, FF64, FF64, FF64, FF64, FF64, FF64, FF64, FF64, FF64, FF64, FF64, FF64, FF64
+#define FF16K   FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K, FF1K
+static const uint8_t open_bus[PAGE] = { FF16K };
+_Static_assert(PAGE == 16384, "open_bus is spelled out for 16 KB pages");
+#undef FF4
+#undef FF64
+#undef FF1K
+#undef FF16K
 static _Atomic uint8_t keys[9];
 static void type_frame(void);
 static void type_drop(void);
