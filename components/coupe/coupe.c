@@ -1,11 +1,13 @@
 /* SAM Coupé ASIC, using the shared Z80 core. */
 #include "coupe.h"
 #include "coupe_lock.h"
+#include "emudbg.h"
 #include "floppy.h"
 #include "sound.h"
 #include "z80.h"
 
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 
 enum {
@@ -238,6 +240,35 @@ static void draw_line(uint16_t *out, int y, uint32_t frame)
     }
 }
 
+/* ---- The debugger (emudbg.h): the Z80 sees memory through z80_rd ---- */
+
+static emudbg_cpu_t s_dbg_cpus[] = {
+    {.name = "Z80", .arch = &emudbg_arch_z80},
+};
+
+static void dbg_where(char *buf, size_t len)
+{
+    snprintf(buf, len, "frame %lu, line %d", (unsigned long)atomic_load_explicit(&frames, memory_order_relaxed),
+             (int)(z80.t / LINE_CYCLES));
+}
+
+static void dbg_screen(int *width, int *height)
+{
+    *width = COUPE_WIDTH;
+    *height = COUPE_HEIGHT;
+}
+
+static emudbg_machine_t s_dbg = {
+    .name = "SAM Coup\xc3\xa9",
+    .cpus = s_dbg_cpus,
+    .cpu_count = 1,
+    .where = dbg_where,
+    .reset = coupe_reset,
+    .screen = dbg_screen,
+    .render_line = coupe_render_line,
+    .type = coupe_type,
+};
+
 void coupe_init(const coupe_config_t *config)
 {
     coupe_lock(&picture_lock);
@@ -258,6 +289,7 @@ void coupe_init(const coupe_config_t *config)
     static const z80_bus_t bus = {.in = port_in, .out = port_out};
     z80_set_bus(&bus);
     coupe_reset();
+    emudbg_set_machine(&s_dbg);
 }
 
 void coupe_reset(void)

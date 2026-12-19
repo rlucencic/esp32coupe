@@ -84,6 +84,10 @@ serial console. It uses the same Z80 core as
   see the machine's state: memory paging, the screen mode with its
   resolution and colours, the palette as swatches, the SAA1099's channels
   (each drive shows its image's kind).
+- **Debugger** for the Z80 (breakpoints, steps, memory as the paging maps
+  it, the screen) for the
+  [VS Code extension](https://github.com/rlucencic/esp32emu-vscode), on TCP
+  port 6502.
 
 <p align="center">
   <img alt="SAM BASIC showing 13 after evaluating PRINT 6+7"

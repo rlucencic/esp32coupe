@@ -4,8 +4,11 @@
  * to the image in COUPE_SWAP); COUPE_DISK2 mounts an image in drive 2.
  * COUPE_TYPE=<frame>:<text>[|...] has the core type text from that frame
  * (coupe_type(): \n RETURN), and the run goes on till it's all typed.
+ * COUPE_DEBUG=<port> serves the debugger (esp32emu's docs/debugger.md) on
+ * 127.0.0.1:<port> and runs in real time.
  */
 #include "coupe.h"
+#include "emudbg.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -150,6 +153,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "cannot mount %s\n", second);
         return 1;
     }
+    emudbg_host_run("COUPE_DEBUG", coupe_run_frame, 50);
     const char *typing = getenv("COUPE_TYPE");
     for (long frame = 0; frame < count || (typing && coupe_typing()); frame++) {
         for (const char *t = typing; t && *t;) {
