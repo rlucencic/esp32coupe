@@ -19,6 +19,8 @@ static bool beep;
 static uint8_t address, registers[32];
 static unsigned tone_phase[6], tone_step[6];
 static unsigned noise_phase[2], noise_state[2];
+static uint8_t env_step[2];
+static bool env_done[2];
 
 static unsigned phase_step(unsigned numerator, unsigned divider)
 {
@@ -41,6 +43,8 @@ void coupe_sound_reset(int16_t *samples)
     memset(registers, 0, sizeof(registers));
     memset(tone_phase, 0, sizeof(tone_phase));
     memset(noise_phase, 0, sizeof(noise_phase));
+    memset(env_step, 0, sizeof(env_step));
+    memset(env_done, 0, sizeof(env_done));
     noise_state[0] = noise_state[1] = 1;
     update_pitch();
     coupe_lock(&guard);
@@ -77,10 +81,66 @@ void coupe_sound_write(uint8_t value)
     registers[address] = value;
     if ((address >= 8 && address <= 13) || (address >= 16 && address <= 18)) {
         update_pitch();
+    } else if (address == 24 || address == 25) {
+        unsigned e = address - 24;
+        env_step[e] = 0;
+        env_done[e] = false;
     } else if (address == 28 && (value & 2)) {
         memset(tone_phase, 0, sizeof(tone_phase));
         memset(noise_phase, 0, sizeof(noise_phase));
+        memset(env_step, 0, sizeof(env_step));
+        memset(env_done, 0, sizeof(env_done));
     }
+}
+
+static void env_clock(unsigned e)
+{
+    uint8_t ctrl = registers[24 + e];
+    if (!(ctrl & 0x80) || env_done[e]) {
+        return;
+    }
+    unsigned shape = (ctrl >> 1) & 7;
+    unsigned inc = (ctrl & 0x10) ? 2 : 1;   /* bit 4: 3-bit (8 steps) vs 4-bit (16 steps) */
+    unsigned limit = (shape == 4 || shape == 5) ? 32 : 16;
+    if (shape <= 1) {
+        env_done[e] = true;
+        return;
+    }
+    unsigned next = env_step[e] + inc;
+    if (next >= limit) {
+        if (shape & 1) {                    /* repetitive: 3, 5, 7 */
+            env_step[e] = 0;
+        } else {                            /* single-shot: 2, 4, 6 -> hold at 0 */
+            env_step[e] = (uint8_t)(limit - inc);
+            env_done[e] = true;
+        }
+    } else {
+        env_step[e] = (uint8_t)next;
+    }
+}
+
+static unsigned env_level(unsigned e, bool right)
+{
+    uint8_t ctrl = registers[24 + e];
+    unsigned shape = (ctrl >> 1) & 7;
+    unsigned mask = (ctrl & 0x10) ? 0x0E : 0x0F;
+    unsigned v = 0;
+    if (env_done[e] && !(shape & 1) && shape >= 2) {
+        v = 0;
+    } else {
+        switch (shape) {
+        case 0: v = 0; break;
+        case 1: v = 15; break;
+        case 2: case 3: v = 15 - (env_step[e] & 15); break;
+        case 4: case 5: v = env_step[e] < 16 ? env_step[e] : (31 - env_step[e]); break;
+        case 6: case 7: v = env_step[e] & 15; break;
+        }
+    }
+    v &= mask;
+    if (right && (ctrl & 1)) {
+        v = (mask - v) & mask;
+    }
+    return v;
 }
 
 static void sample(int16_t *out)
@@ -103,13 +163,29 @@ static void sample(int16_t *out)
             unsigned mask = 1u << i;
             bool tone = (registers[20] & mask) != 0;
             bool noise = (registers[21] & mask) != 0;
-            tone_phase[i] = (tone_phase[i] + tone_step[i]) & 0xffff;
+            unsigned next_phase = tone_phase[i] + tone_step[i];
+            if (next_phase >= 65536) {
+                /* Channel 1 clocks envelope 0; channel 4 clocks envelope 1 (when internal clock, bit 5 = 0). */
+                if (i == 1 && !(registers[24] & 0x20)) {
+                    env_clock(0);
+                } else if (i == 4 && !(registers[25] & 0x20)) {
+                    env_clock(1);
+                }
+            }
+            tone_phase[i] = next_phase & 0xffff;
             if (tone || noise) {
                 bool high = (!tone || (tone_phase[i] & 0x8000)) &&
                             (!noise || (noise_state[i / 3] & 1));
                 int level = high ? 210 : -210;
-                left += level * (registers[i] & 15);
-                right += level * (registers[i] >> 4);
+                unsigned al = registers[i] & 15;
+                unsigned ar = registers[i] >> 4;
+                if ((i == 2 && (registers[24] & 0x80)) || (i == 5 && (registers[25] & 0x80))) {
+                    unsigned e = i == 2 ? 0 : 1;
+                    al = (al * env_level(e, false)) / 15;
+                    ar = (ar * env_level(e, true)) / 15;
+                }
+                left += level * (int)al;
+                right += level * (int)ar;
             }
         }
     }

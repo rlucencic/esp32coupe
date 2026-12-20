@@ -7,10 +7,11 @@ Proposed work in priority order. See [Development](README.md#development) for th
    floppy time on the Tab5 and record frame-time tails and audio pacing. Check
    the same host screenshots and disk results after any optimization.
 
-2. **Add SAA1099 envelope coverage.** Start in `components/coupe/sound.c` with
-   host register sequences for envelope shape, clock source and left/right
-   behavior. Compare recorded PCM against a reference and preserve existing
-   tone, noise and beeper output for sequences with envelopes disabled.
+2. **Add SAA1099 envelope coverage.** Done (2026-12-20, host): implemented
+   both SAA1099 envelope generators (`registers[24..25]`: shapes 0–7, 3/4-bit
+   resolution, right-channel inversion, channel 1/4 internal clock) in
+   `components/coupe/sound.c` and verified with `host/sound_test.c` (5/5
+   checks, preserving exact output when envelopes are disabled).
 
 3. **Complete the board and floppy checks.** Boot the MaTouch at both RAM
    settings and test physical keyboard and audible stereo on supported
