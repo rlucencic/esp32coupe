@@ -13,7 +13,9 @@ Proposed work in priority order. See [Development](README.md#development) for th
    `components/coupe/sound.c` and verified with `host/sound_test.c` (5/5
    checks, preserving exact output when envelopes are disabled).
 
-3. **Complete the board and floppy checks.** Boot the MaTouch at both RAM
-   settings and test physical keyboard and audible stereo on supported
-   hardware. In `components/coupe/host`, add Read Track checks for raw 800 KiB,
-   raw 720 KiB and skewed EDSK media, including ID order, gaps and CRC marks.
+3. **Complete the board and floppy checks.** Host Read Track checks done
+   (2026-12-20): added `components/coupe/host/floppy_test.c` (9/9 checks:
+   raw 800 KiB MGT, raw 720 KiB Pro-DOS, and skewed EDSK verifying ID order,
+   gaps, `0xFB`/`0xF8` marks, and CRC-16). Left: boot the MaTouch at both
+   RAM settings and test physical keyboard and audible stereo on supported
+   hardware.
