@@ -96,6 +96,15 @@ and its default branch is `main`.
   2, `\d` in `COUPE_KEYS` swaps Drive 1 to `COUPE_SWAP`, `:` types the
   SAM's own colon key (HID 0x32, the ISO key).
 
+## Cartridges: none (2026-12-21)
+
+The SAM Coupé has no cartridge slot and no ROM cartridge format. Its 64-way
+expansion connector has ROMCS (pin 22C: pulled high, the internal ROM is
+off) and ROMCSR (27C, through 1 kΩ), so a device there can replace the ROM
+(the third-party MultiROM does; worldofsam.org's pinout), but no image
+format or standard device comes with it. So no cartridge drive: one would
+emulate a particular device with its own documented behaviour.
+
 ## The web page
 
 - `status()` in `main/main.c`: System, ROM (its source, ROM 0/1 paged in or
