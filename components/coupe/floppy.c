@@ -147,6 +147,57 @@ static layout_t *raw_layout(int spt)
     return layout;
 }
 
+/* A SAD (SAM Disk) image: 22-byte header ("Aley's disk backup", sides,
+ * tracks, sectors per track, sector size / 64), followed by all tracks of
+ * side 0 then all tracks of side 1.
+ */
+static layout_t *sad_layout(FILE *file, long length)
+{
+    uint8_t header[22];
+    if (length < 22 || fseek(file, 0, SEEK_SET) != 0 || fread(header, sizeof(header), 1, file) != 1 ||
+        memcmp(header, "Aley's disk backup", 18) != 0) {
+        return NULL;
+    }
+    int sides = header[18], tracks = header[19], spt = header[20];
+    unsigned sec_size = (unsigned)header[21] * 64u;
+    uint8_t size_code;
+    switch (sec_size) {
+    case 128:  size_code = 0; break;
+    case 256:  size_code = 1; break;
+    case 512:  size_code = 2; break;
+    case 1024: size_code = 3; break;
+    default:   return NULL;
+    }
+    if (sides < 1 || sides > 2 || tracks < 1 || tracks > CYLINDERS || spt < 1 || spt > 32) {
+        return NULL;
+    }
+    uint32_t expected = 22u + (uint32_t)sides * (uint32_t)tracks * (uint32_t)spt * sec_size;
+    if ((uint32_t)length < expected) {
+        return NULL;
+    }
+    layout_t *layout = calloc(1, sizeof(*layout));
+    sector_t *s = layout ? malloc(sizeof(sector_t) * (size_t)(sides * tracks * spt)) : NULL;
+    if (!s) {
+        free(layout);
+        return NULL;
+    }
+    layout->sectors = s;
+    unsigned n = 0;
+    for (int h = 0; h < sides; h++) {
+        for (int c = 0; c < tracks; c++) {
+            layout->tracks[c][h] = (track_t){.first = n, .count = (uint8_t)spt};
+            for (int r = 1; r <= spt; r++, n++) {
+                s[n] = (sector_t){
+                    .c = (uint8_t)c, .h = (uint8_t)h, .r = (uint8_t)r, .n = size_code,
+                    .size = (uint16_t)sec_size,
+                    .offset = 22u + (uint32_t)n * sec_size,
+                };
+            }
+        }
+    }
+    return layout;
+}
+
 static uint16_t le16(const uint8_t *p)
 {
     return p[0] | (p[1] << 8);
@@ -236,7 +287,7 @@ bool coupe_disk_insert(int drive, const char *path)
     if (!file) {
         return false;
     }
-    char magic[16] = {0};
+    char magic[18] = {0};
     long length = -1;
     if (fseek(file, 0, SEEK_END) == 0) {
         length = ftell(file);
@@ -245,9 +296,12 @@ bool coupe_disk_insert(int drive, const char *path)
     size_t got = fread(magic, 1, sizeof(magic), file);
     layout_t *layout = NULL;
     const char *kind = NULL;
-    if (got == sizeof(magic) && memcmp(magic, "EXTENDED CPC DSK", 16) == 0) {
+    if (got >= 16 && memcmp(magic, "EXTENDED CPC DSK", 16) == 0) {
         layout = edsk_layout(file, length);
         kind = "EDSK";
+    } else if (got == 18 && memcmp(magic, "Aley's disk backup", 18) == 0) {
+        layout = sad_layout(file, length);
+        kind = "SAD";
     } else if (length == RAW_MGT_BYTES) {
         layout = raw_layout(10);
         kind = "MGT";
