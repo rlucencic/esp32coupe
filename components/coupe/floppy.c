@@ -54,6 +54,7 @@ enum {
     REVOLUTION = 1200000,
     RAW_MGT_BYTES = 819200,
     RAW_PRODOS_BYTES = 737280,
+    SDF_TRACK_BYTES = 6144,             /* 12 * 512 */
 };
 
 typedef enum {IDLE, SEEK, READ_SECTOR, WRITE_SECTOR, READ_ADDRESS, READ_TRACK, WRITE_TRACK} operation_t;
@@ -198,6 +199,86 @@ static layout_t *sad_layout(FILE *file, long length)
     return layout;
 }
 
+/* An SDF (SAM Disk Format) image: 2 sides of 80-83 tracks (all tracks of
+ * side 0 then side 1), each track 6144 bytes (12 * 512): a 1-byte sector
+ * count, then each sector's 8-byte header (idstatus, datastatus, C, H, R, N,
+ * crc1, crc2) followed immediately by 128 << (N & 7) bytes of data.
+ */
+static layout_t *sdf_layout(FILE *file, long length)
+{
+    if (length != 2L * SDF_TRACK_BYTES * 80 && length != 2L * SDF_TRACK_BYTES * 81 &&
+        length != 2L * SDF_TRACK_BYTES * 82 && length != 2L * SDF_TRACK_BYTES * 83) {
+        return NULL;
+    }
+    int cyls = (int)(length / (2L * SDF_TRACK_BYTES));
+    uint8_t *trk = malloc(SDF_TRACK_BYTES);
+    if (!trk) {
+        return NULL;
+    }
+    unsigned total = 0;
+    for (int h = 0; h < 2; h++) {
+        for (int c = 0; c < cyls; c++) {
+            uint32_t toff = (uint32_t)(h * cyls + c) * SDF_TRACK_BYTES;
+            if (fseek(file, toff, SEEK_SET) != 0 || fread(trk, SDF_TRACK_BYTES, 1, file) != 1) {
+                free(trk);
+                return NULL;
+            }
+            unsigned count = trk[0];
+            unsigned pos = 1;
+            for (unsigned k = 0; k < count; k++) {
+                if (pos + 8 > SDF_TRACK_BYTES) {
+                    free(trk);
+                    return NULL;
+                }
+                unsigned bytes = 128u << (trk[pos + 5] & 7);
+                if (pos + 8 + bytes > SDF_TRACK_BYTES) {
+                    free(trk);
+                    return NULL;
+                }
+                pos += 8 + bytes;
+            }
+            total += count;
+        }
+    }
+    layout_t *layout = calloc(1, sizeof(*layout));
+    sector_t *s = layout ? malloc(sizeof(sector_t) * (total ? total : 1)) : NULL;
+    if (!s) {
+        free(trk);
+        free(layout);
+        return NULL;
+    }
+    layout->sectors = s;
+    unsigned n = 0;
+    for (int h = 0; h < 2; h++) {
+        for (int c = 0; c < cyls; c++) {
+            uint32_t toff = (uint32_t)(h * cyls + c) * SDF_TRACK_BYTES;
+            if (fseek(file, toff, SEEK_SET) != 0 || fread(trk, SDF_TRACK_BYTES, 1, file) != 1) {
+                free(trk);
+                free_layout(layout);
+                return NULL;
+            }
+            unsigned count = trk[0];
+            layout->tracks[c][h] = (track_t){.first = (uint16_t)n, .count = (uint8_t)count};
+            unsigned pos = 1;
+            for (unsigned k = 0; k < count; k++, n++) {
+                const uint8_t *hdr = trk + pos;
+                unsigned bytes = 128u << (hdr[5] & 7);
+                uint8_t st1 = ((hdr[0] & 0x08) || (hdr[1] & 0x08)) ? 0x20 : 0;
+                uint8_t st2 = ((hdr[1] & 0x08) ? 0x20 : 0) | ((hdr[1] & 0x20) ? 0x40 : 0);
+                uint16_t usable = (hdr[1] & 0x10) ? 0 : (uint16_t)bytes;
+                s[n] = (sector_t){
+                    .c = hdr[2], .h = hdr[3], .r = hdr[4], .n = hdr[5],
+                    .st1 = st1, .st2 = st2, .size = usable,
+                    .offset = toff + pos + 8,
+                };
+                pos += 8 + bytes;
+            }
+        }
+    }
+    free(trk);
+    return layout;
+}
+
 static uint16_t le16(const uint8_t *p)
 {
     return p[0] | (p[1] << 8);
@@ -308,6 +389,10 @@ bool coupe_disk_insert(int drive, const char *path)
     } else if (length == RAW_PRODOS_BYTES) {
         layout = raw_layout(9);
         kind = "Pro-DOS CP/M";
+    } else if (length == 2L * SDF_TRACK_BYTES * 80 || length == 2L * SDF_TRACK_BYTES * 81 ||
+               length == 2L * SDF_TRACK_BYTES * 82 || length == 2L * SDF_TRACK_BYTES * 83) {
+        layout = sdf_layout(file, length);
+        kind = "SDF";
     }
     if (!layout) {
         fclose(file);
