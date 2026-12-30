@@ -22,6 +22,7 @@ enum {
 
 enum {
     EXMPR_C = 0x80, EXMPR_D = 0x81,
+    MIDI_IN = 0xf4, MIDI_OUT = 0xf5,
     CLUT = 0xf8, STATUS = 0xf9, LMPR = 0xfa, HMPR = 0xfb,
     VMPR = 0xfc, KEYBOARD = 0xfe, ATTRIBUTE = 0xff,
 };
@@ -40,6 +41,31 @@ static struct {
     uint8_t pos;
     uint64_t last_clock;
 } mouse;
+
+/* SAM MIDI on ports $F4 (in) / $F5 (out) */
+#define COUPE_MIDI_QUEUE 256
+static struct {
+    void (*tx)(uint8_t byte);
+    uint8_t rx[COUPE_MIDI_QUEUE];
+    volatile uint32_t rx_head, rx_tail;
+    uint8_t last_rx;
+} midi;
+
+void coupe_midi_tx(void (*tx)(uint8_t byte))
+{
+    midi.tx = tx;
+}
+
+bool coupe_midi_receive(uint8_t byte)
+{
+    uint32_t head = midi.rx_head, tail = __atomic_load_n(&midi.rx_tail, __ATOMIC_ACQUIRE);
+    if (head - tail >= COUPE_MIDI_QUEUE) {
+        return false;
+    }
+    midi.rx[head % COUPE_MIDI_QUEUE] = byte;
+    __atomic_store_n(&midi.rx_head, head + 1, __ATOMIC_RELEASE);
+    return true;
+}
 
 void coupe_mouse(int dx, int dy, uint8_t buttons)
 {
@@ -177,6 +203,14 @@ static uint8_t port_in(uint16_t port, int at)
         return (keyboard_row(port >> 8) & 0xe0) | interrupt_status(time);
     case EXMPR_C: return exmpr[0];
     case EXMPR_D: return exmpr[1];
+    case MIDI_IN: {
+        uint32_t tail = midi.rx_tail, head = __atomic_load_n(&midi.rx_head, __ATOMIC_ACQUIRE);
+        if (tail != head) {
+            midi.last_rx = midi.rx[tail % COUPE_MIDI_QUEUE];
+            __atomic_store_n(&midi.rx_tail, tail + 1, __ATOMIC_RELEASE);
+        }
+        return midi.last_rx;
+    }
     case LMPR: return lmpr;
     case HMPR: return hmpr;
     case VMPR: return vmpr | 0x80;
@@ -206,6 +240,11 @@ static void port_out(uint16_t port, uint8_t value, int at)
     case STATUS: irq_line = value; break;
     case EXMPR_C: exmpr[0] = value; if (hmpr & 0x80) map_memory(); break;
     case EXMPR_D: exmpr[1] = value; if (hmpr & 0x80) map_memory(); break;
+    case MIDI_OUT:
+        if (midi.tx) {
+            midi.tx(value);
+        }
+        break;
     case LMPR: lmpr = value; map_memory(); break;
     case HMPR: hmpr = value; map_memory(); break;
     case VMPR: vmpr = value & 0x7f; map_memory(); break;

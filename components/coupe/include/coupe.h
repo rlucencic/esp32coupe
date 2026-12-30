@@ -60,6 +60,8 @@ void coupe_get_status(coupe_status_t *status);
 int coupe_audio_render(int16_t *out, int max_frames);
 void coupe_hid_key(uint8_t usage, bool pressed);
 void coupe_mouse(int dx, int dy, uint8_t buttons);
+void coupe_midi_tx(void (*tx)(uint8_t byte));
+bool coupe_midi_receive(uint8_t byte);
 /* Type text a key every few frames, after what's still being typed (1024
  * characters waiting at most: the rest left out): the ROM's characters
  * plain, with SHIFT or with SYMBOL; '\n' RETURN, '\b' DELETE
