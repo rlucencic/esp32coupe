@@ -29,6 +29,47 @@ static coupe_config_t cfg;
 static uint8_t lmpr, hmpr, vmpr, border, irq_line, display_bus;
 static uint16_t colours[16], palette[128];
 static uint8_t clut[16];                /* (the web page's) */
+
+/* SAM Mouse on port $FFFE: 9-nibble protocol (resets after ~50 us idle) */
+static struct {
+    int dx, dy;
+    uint8_t buttons;
+    uint8_t nibble[9];
+    uint8_t pos;
+    uint64_t last_clock;
+} mouse;
+
+void coupe_mouse(int dx, int dy, uint8_t buttons)
+{
+    __atomic_fetch_add(&mouse.dx, dx, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&mouse.dy, dy, __ATOMIC_RELAXED);
+    __atomic_store_n(&mouse.buttons, buttons, __ATOMIC_RELAXED);
+}
+
+static uint8_t sam_mouse_read(uint64_t now)
+{
+    if (now - mouse.last_clock > 300 || mouse.pos >= 9) {
+        mouse.pos = 0;
+    }
+    mouse.last_clock = now;
+    if (mouse.pos == 0) {
+        int dx = __atomic_exchange_n(&mouse.dx, 0, __ATOMIC_RELAXED);
+        int dy = -__atomic_exchange_n(&mouse.dy, 0, __ATOMIC_RELAXED); /* +Y is up on SAM Mouse */
+        uint8_t b = __atomic_load_n(&mouse.buttons, __ATOMIC_RELAXED);
+        /* Buttons bit 2 = left, bit 1 = middle, bit 0 = right (active-low) */
+        uint8_t sb = (uint8_t)(((b & 1) ? 4 : 0) | ((b & 4) ? 2 : 0) | ((b & 2) ? 1 : 0));
+        mouse.nibble[0] = 0x0f;
+        mouse.nibble[1] = 0x0f;
+        mouse.nibble[2] = (uint8_t)(0x08 | (~sb & 0x07));
+        mouse.nibble[3] = (uint8_t)((dy >> 8) & 0x0f);
+        mouse.nibble[4] = (uint8_t)((dy >> 4) & 0x0f);
+        mouse.nibble[5] = (uint8_t)(dy & 0x0f);
+        mouse.nibble[6] = (uint8_t)((dx >> 8) & 0x0f);
+        mouse.nibble[7] = (uint8_t)((dx >> 4) & 0x0f);
+        mouse.nibble[8] = (uint8_t)(dx & 0x0f);
+    }
+    return mouse.nibble[mouse.pos++];
+}
 /* (the 0xff bytes spelled out: [0 ... PAGE - 1] is GNU C, which MSVC's
  * compiler hasn't got; const, so in flash on the boards)
  */
@@ -123,7 +164,11 @@ static uint8_t port_in(uint16_t port, int at)
     case LMPR: return lmpr;
     case HMPR: return hmpr;
     case VMPR: return vmpr | 0x80;
-    case KEYBOARD: return (keyboard_row(port >> 8) & 0x1f) | (border & 0x80);
+    case KEYBOARD:
+        if ((port >> 8) == 0xff) {
+            return (border & 0x80) | 0x10 | sam_mouse_read(frame_clock + z80.t + at);
+        }
+        return (keyboard_row(port >> 8) & 0x1f) | (border & 0x80);
     case ATTRIBUTE: return display_bus;
     case CLUT: return (port & 0x100) ? time / LINE_CYCLES - FIRST_SCREEN_LINE
                                     : (time % LINE_CYCLES) & 0xfc;
