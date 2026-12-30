@@ -8,6 +8,7 @@ enum {
     COUPE_ROM_SIZE = 32 * 1024,
     COUPE_RAM_256K = 256 * 1024,
     COUPE_RAM_SIZE = 512 * 1024,
+    COUPE_EXT_RAM_MAX = 4 * 1024 * 1024,
     COUPE_WIDTH = 576,
     COUPE_HEIGHT = 240,
     COUPE_HZ = 50,
@@ -22,6 +23,8 @@ enum {
 typedef struct {
     uint8_t *ram;
     size_t ram_size;
+    uint8_t *ext_ram;           /* optional external RAM (1-4 MB, 16 KB pages) */
+    size_t ext_ram_size;
     const uint8_t *rom;
     uint16_t *pictures;
     uint8_t *contention;

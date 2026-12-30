@@ -21,12 +21,14 @@ enum {
 };
 
 enum {
+    EXMPR_C = 0x80, EXMPR_D = 0x81,
     CLUT = 0xf8, STATUS = 0xf9, LMPR = 0xfa, HMPR = 0xfb,
     VMPR = 0xfc, KEYBOARD = 0xfe, ATTRIBUTE = 0xff,
 };
 
 static coupe_config_t cfg;
 static uint8_t lmpr, hmpr, vmpr, border, irq_line, display_bus;
+static uint8_t exmpr[2];                /* external RAM pages for sections C and D */
 static uint16_t colours[16], palette[128];
 static uint8_t clut[16];                /* (the web page's) */
 
@@ -96,6 +98,12 @@ static uint8_t *read_page(unsigned page)
     return page < cfg.ram_size / PAGE ? cfg.ram + page * PAGE : (uint8_t *)open_bus;
 }
 
+static uint8_t *read_ext_page(unsigned page)
+{
+    return cfg.ext_ram && page < cfg.ext_ram_size / PAGE
+         ? cfg.ext_ram + page * PAGE : (uint8_t *)open_bus;
+}
+
 static void map_memory(void)
 {
     const unsigned low = lmpr & 31;
@@ -104,6 +112,12 @@ static void map_memory(void)
     for (unsigned i = 0; i < 4; i++) {
         z80_rd[i] = read_page(pages[i]);
         z80_wr[i] = z80_rd[i] == open_bus ? NULL : z80_rd[i];
+    }
+    if (hmpr & 0x80) {
+        z80_rd[2] = read_ext_page(exmpr[0]);
+        z80_wr[2] = z80_rd[2] == open_bus ? NULL : z80_rd[2];
+        z80_rd[3] = read_ext_page(exmpr[1]);
+        z80_wr[3] = z80_rd[3] == open_bus ? NULL : z80_rd[3];
     }
     if (!(lmpr & 0x20)) {
         z80_rd[0] = (uint8_t *)cfg.rom;
@@ -161,6 +175,8 @@ static uint8_t port_in(uint16_t port, int at)
     switch (port & 0xff) {
     case STATUS:
         return (keyboard_row(port >> 8) & 0xe0) | interrupt_status(time);
+    case EXMPR_C: return exmpr[0];
+    case EXMPR_D: return exmpr[1];
     case LMPR: return lmpr;
     case HMPR: return hmpr;
     case VMPR: return vmpr | 0x80;
@@ -188,6 +204,8 @@ static void port_out(uint16_t port, uint8_t value, int at)
         clut[(port >> 8) & 15] = value & 127;
         break;
     case STATUS: irq_line = value; break;
+    case EXMPR_C: exmpr[0] = value; if (hmpr & 0x80) map_memory(); break;
+    case EXMPR_D: exmpr[1] = value; if (hmpr & 0x80) map_memory(); break;
     case LMPR: lmpr = value; map_memory(); break;
     case HMPR: hmpr = value; map_memory(); break;
     case VMPR: vmpr = value & 0x7f; map_memory(); break;
